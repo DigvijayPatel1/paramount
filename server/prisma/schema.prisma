@@ -1,0 +1,147 @@
+generator client {
+  provider = "prisma-client-js"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL") // Neon PgBouncer pooled connection
+  directUrl = env("DIRECT_URL")   // Neon direct connection for migrations
+}
+
+enum Role {
+  USER
+  ADMIN
+}
+
+enum AuthProvider {
+  LOCAL
+  GOOGLE
+}
+
+enum ApplicationStatus {
+  APPLIED
+  SHORTLISTED
+  INTERVIEW
+  REJECTED
+  HIRED
+}
+
+enum CardTheme {
+  SKY
+  CORAL
+  PURPLE
+}
+
+model User {
+  id             String         @id @default(cuid())
+  email          String         @unique
+  passwordHash   String?
+  googleId       String?        @unique
+  authProvider   AuthProvider   @default(LOCAL)
+  role           Role           @default(USER)
+  isVerified     Boolean        @default(false)
+  verifyToken    String?        @unique
+  verifyTokenExp DateTime?
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  refreshTokens  RefreshToken[]
+  profile        Profile?
+  applications   Application[]
+  savedJobs      SavedJob[]
+  postedJobs     Job[]          @relation("AdminJobs")
+
+  @@index([role, createdAt])
+}
+
+model RefreshToken {
+  id        String   @id @default(cuid())
+  tokenHash String   @unique
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model Profile {
+  id                  String   @id @default(cuid())
+  userId              String   @unique
+  user                User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  fullName            String
+  mobile              String
+  avatarUrl           String
+  currentLocation     String
+
+  isFresher           Boolean  @default(true)
+  experienceYears     Float?
+  previousJobTitle    String?
+  previousJobLocation String?
+  currentCtc          String?
+  expectedCtc         String?
+  highestEducation    String?
+
+  isComplete          Boolean  @default(false)
+  updatedAt           DateTime @updatedAt
+
+  @@index([isFresher, currentLocation])
+}
+
+model Job {
+  id                String        @id @default(cuid())
+  title             String
+  company           String
+  location          String
+  category          String
+  jobType           String
+  salaryRange       String
+  isFresherFriendly Boolean       @default(false)
+  description       String
+  cardTheme         CardTheme     @default(SKY)
+  isActive          Boolean       @default(true)
+  createdAt         DateTime      @default(now())
+
+  postedById        String
+  postedBy          User          @relation("AdminJobs", fields: [postedById], references: [id])
+  applications      Application[]
+  savedBy           SavedJob[]
+
+  // Indexes match the keyset-pagination ORDER BY (createdAt DESC, id DESC)
+  @@index([isActive, createdAt(sort: Desc), id(sort: Desc)])
+  @@index([isActive, category, createdAt(sort: Desc), id(sort: Desc)])
+  @@index([isActive, isFresherFriendly, createdAt(sort: Desc), id(sort: Desc)])
+  @@index([createdAt(sort: Desc), id(sort: Desc)]) // admin "all jobs" list
+  @@index([postedById])
+}
+
+model Application {
+  id        String            @id @default(cuid())
+  jobId     String
+  userId    String
+  status    ApplicationStatus @default(APPLIED)
+  appliedAt DateTime          @default(now())
+
+  job       Job               @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  user      User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([jobId, userId])
+  @@index([userId, appliedAt(sort: Desc)])
+  @@index([jobId, status])
+}
+
+model SavedJob {
+  id      String   @id @default(cuid())
+  jobId   String
+  userId  String
+  savedAt DateTime @default(now())
+
+  job     Job      @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  user    User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([jobId, userId])
+  @@index([userId, savedAt(sort: Desc)])
+}
